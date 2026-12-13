@@ -25,9 +25,10 @@ Windows x64 executables are in the [Releases](https://github.com/rafmib/x265-Mod
 |---|---|
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-znver5-clang22.1.8.zip` | AMD Ryzen 9000 (Zen 5) |
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-znver4-clang22.1.8.zip` | AMD Ryzen 7000 (Zen 4) |
+| `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-x86-64-v3-clang22.1.8.zip` | AVX2 CPUs: Intel Haswell (2013) and later, AMD Zen 1 and later |
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-x86-64-clang22.1.8.zip` | any x86-64 CPU |
 
-Each archive includes a `README.md` with usage examples and a `validation.json` with the checks. The `-sources.zip` archive holds the sources and PGO profiles of all three builds. Only the Ryzen 9 9950X3D has been tested; the Zen 4 and Universal builds have not yet been tried on their own hardware.
+Each archive includes a `README.md` with usage examples and a `validation.json` with the checks. The `-sources.zip` archive holds the sources and PGO profiles of all four builds. Only the Ryzen 9 9950X3D has been tested; the Zen 4, x86-64-v3 and Universal builds have not yet been tried on their own hardware.
 
 Versions follow Patman's notation: `4.3+22+73+26+3-97e68949d` is Patman's release `4.3+22+73`, followed by `+26+3` for the commits added since that release, and the base commit `97e68949d`. `x265 --version` shows the same string.
 

@@ -97,7 +97,20 @@ public:
     void refineMV(ReferencePlanes* ref, const MV& mvmin, const MV& mvmax, const MV& qmvp, MV& outQMv);
     int motionEstimate(ReferencePlanes* ref, const MV & mvmin, const MV & mvmax, const MV & qmvp, int numCandidates, const MV * mvc, int merange, MV & outQMv, uint32_t maxSlices, bool m_vertRestriction, pixel *srcReferencePlane = 0);
 
-    int subpelCompare(ReferencePlanes* ref, const MV &qmv, pixelcmp_t);
+    struct SubpelScratch;
+
+    // With a limit, a result >= limit is a lower bound, sufficient to reject the candidate.
+    int subpelCompare(SubpelScratch& scratch, ReferencePlanes* ref, const MV &qmv, pixelcmp_t, int limit = COST_MAX);
+
+    inline int subpelCandidateCost(SubpelScratch& scratch, ReferencePlanes* ref, const MV& qmv, pixelcmp_t cmp, int best)
+    {
+        const int bits = mvcost(qmv);
+        // SAD, SATD and chroma cannot lower the motion cost. The zero-MV
+        // tie-break uses bestCost + 1, so a tie there still gets evaluated.
+        if (bits >= best)
+            return bits;
+        return subpelCompare(scratch, ref, qmv, cmp, best - bits) + bits;
+    }
 
     int diamondSearch(ReferencePlanes* ref, const MV& mvmin, const MV& mvmax, MV& outMV);
 

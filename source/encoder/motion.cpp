@@ -83,6 +83,14 @@ const MV offsets[] =
     MV(1, 0), MV(0, 1),
 }; // offsets for Two Point Search
 
+// Offsets are in units of the current search step. The previous centre and
+// its valid neighbours cannot beat the new centre, even in case of a tie.
+inline bool alreadyCompared(int lastDir, int dir, int numDirs)
+{
+    const MV offset = square1[lastDir] + square1[dir];
+    return numDirs == 4 ? !offset : (abs(offset.x) <= 1 && abs(offset.y) <= 1);
+}
+
 /* sum of absolute differences between MV candidates, used for adaptive ME range */
 inline int predictorDifference(const MV *mvc, intptr_t numCandidates)
 {
@@ -787,6 +795,14 @@ int MotionEstimate::diamondSearch(ReferencePlanes* ref, const MV& mvmin, const M
     return bcost;
 }
 
+// Reuse the aligned interpolation buffers for the entire search. In particular,
+// avoid probing several stack pages for every subpixel candidate on Windows.
+struct MotionEstimate::SubpelScratch
+{
+    ALIGN_VAR_32(pixel, pixels[MAX_CU_SIZE * MAX_CU_SIZE]);
+    ALIGN_VAR_32(int16_t, tmp[MAX_CU_SIZE * (MAX_CU_SIZE + NTAPS_LUMA - 1)]);
+};
+
 void MotionEstimate::refineMV(ReferencePlanes* ref,
                               const MV&        mvmin,
                               const MV&        mvmax,
@@ -794,6 +810,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
                               MV&              outQMv)
 {
     ALIGN_VAR_16(int, costs[16]);
+    SubpelScratch scratch;
     if (ctuAddr >= 0)
         blockOffset = ref->reconPic->getLumaAddr(ctuAddr, absPartIdx) - ref->reconPic->getLumaAddr(0);
     intptr_t stride = ref->lumaStride;
@@ -816,7 +833,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
     MV bestpre = pmv;
     int bprecost;
 
-    bprecost = subpelCompare(ref, pmv, sad);
+    bprecost = subpelCompare(scratch, ref, pmv, sad);
 
     /* re-measure full pel rounded MVP with SAD as search start point */
     MV bmv = pmv.roundToFPel();
@@ -861,7 +878,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
 
     if (wl.hpel_satd)
     {
-        bcost = subpelCompare(ref, bmv, satd) + mvcost(bmv);
+        bcost = subpelCompare(scratch, ref, bmv, satd) + mvcost(bmv);
         hpelcomp = satd;
     }
     else
@@ -878,7 +895,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
             if ((qmv.y < qmvmin.y) | (qmv.y > qmvmax.y))
                 continue;
 
-            int cost = subpelCompare(ref, qmv, hpelcomp) + mvcost(qmv);
+            int cost = subpelCandidateCost(scratch, ref, qmv, hpelcomp, bcost);
             COPY2_IF_LT(bcost, cost, bdir, i);
         }
 
@@ -890,7 +907,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
 
     /* if HPEL search used SAD, remeasure with SATD before QPEL */
     if (!wl.hpel_satd)
-        bcost = subpelCompare(ref, bmv, satd) + mvcost(bmv);
+        bcost = subpelCompare(scratch, ref, bmv, satd) + mvcost(bmv);
 
     for (int iter = 0; iter < wl.qpel_iters; iter++)
     {
@@ -903,7 +920,7 @@ void MotionEstimate::refineMV(ReferencePlanes* ref,
             if ((qmv.y < qmvmin.y) | (qmv.y > qmvmax.y))
                 continue;
 
-            int cost = subpelCompare(ref, qmv, satd) + mvcost(qmv);
+            int cost = subpelCandidateCost(scratch, ref, qmv, satd, bcost);
             COPY2_IF_LT(bcost, cost, bdir, i);
         }
 
@@ -933,6 +950,7 @@ int MotionEstimate::motionEstimate(ReferencePlanes *ref,
                                    pixel *          srcReferencePlane)
 {
     ALIGN_VAR_16(int, costs[16]);
+    SubpelScratch scratch;
     bool hme = srcReferencePlane && srcReferencePlane == ref->fpelLowerResPlane[0];
     if (ctuAddr >= 0)
         blockOffset = ref->reconPic->getLumaAddr(ctuAddr, absPartIdx) - ref->reconPic->getLumaAddr(0);
@@ -967,7 +985,7 @@ int MotionEstimate::motionEstimate(ReferencePlanes *ref,
     if (ref->isLowres)
         bprecost = ref->lowresQPelCost(fenc, blockOffset, pmv, sad, hme);
     else
-        bprecost = subpelCompare(ref, pmv, sad);
+        bprecost = subpelCompare(scratch, ref, pmv, sad);
 
     /* re-measure full pel rounded MVP with SAD as search start point */
     MV bmv = pmv.roundToFPel();
@@ -994,7 +1012,7 @@ int MotionEstimate::motionEstimate(ReferencePlanes *ref,
         MV m = mvc[i].clipped(qmvmin, qmvmax);
         if (m.notZero() & (m != pmv ? 1 : 0) & (m != bestpre ? 1 : 0)) // check already measured
         {
-            int cost = subpelCompare(ref, m, sad) + mvcost(m);
+            int cost = subpelCandidateCost(scratch, ref, m, sad, bprecost);
             if (cost < bprecost)
             {
                 bprecost = cost;
@@ -1438,6 +1456,8 @@ me_hex2:
     case X265_SEA:
     {
         // Successive Elimination Algorithm
+        if (!prepareFpelCost(-qmvp.x & 3))
+            break; // keep the current valid integer predictor on allocation failure
         const int32_t minX = X265_MAX(omv.x - (int32_t)merange, mvmin.x);
         const int32_t minY = X265_MAX(omv.y - (int32_t)merange, mvmin.y);
         const int32_t maxX = X265_MIN(omv.x + (int32_t)merange, mvmax.x);
@@ -1655,7 +1675,7 @@ me_hex2:
     if ((maxSlices > 1) & ((bmv.y < qmvmin.y) | (bmv.y > qmvmax.y)))
     {
         bmv.y = x265_min(x265_max(bmv.y, qmvmin.y), qmvmax.y);
-        bcost = subpelCompare(ref, bmv, satd) + mvcost(bmv);
+        bcost = subpelCompare(scratch, ref, bmv, satd) + mvcost(bmv);
     }
 
     if (!bcost)
@@ -1703,56 +1723,77 @@ me_hex2:
 
         if (wl.hpel_satd)
         {
-            bcost = subpelCompare(ref, bmv, satd) + mvcost(bmv);
+            bcost = subpelCompare(scratch, ref, bmv, satd) + mvcost(bmv);
             hpelcomp = satd;
         }
         else
             hpelcomp = sad;
 
+        int lastDir = 0;
+        MV lastHalfCenter = bmv;
         for (int iter = 0; iter < wl.hpel_iters; iter++)
         {
+            lastHalfCenter = bmv;
             int bdir = 0;
             for (int i = 1; i <= wl.hpel_dirs; i++)
             {
+                if (lastDir && alreadyCompared(lastDir, i, wl.hpel_dirs))
+                    continue;
+
                 MV qmv = bmv + square1[i] * 2;
 
                 // check mv range for slice bound
                 if ((qmv.y < qmvmin.y) | (qmv.y > qmvmax.y))
                     continue;
 
-                int cost = subpelCompare(ref, qmv, hpelcomp) + mvcost(qmv);
+                int cost = subpelCandidateCost(scratch, ref, qmv, hpelcomp, bcost);
                 COPY2_IF_LT(bcost, cost, bdir, i);
             }
 
-            if (bdir)
-                bmv += square1[bdir] * 2;
-            else
+            if (!bdir)
                 break;
+            bmv += square1[bdir] * 2;
+            lastDir = bdir;
         }
 
         /* if HPEL search used SAD, remeasure with SATD before QPEL */
         if (!wl.hpel_satd)
-            bcost = subpelCompare(ref, bmv, satd) + mvcost(bmv);
+            bcost = subpelCompare(scratch, ref, bmv, satd) + mvcost(bmv);
 
+        lastDir = 0;
         for (int iter = 0; iter < wl.qpel_iters; iter++)
         {
             int bdir = 0;
             for (int i = 1; i <= wl.qpel_dirs; i++)
             {
+                if (lastDir && alreadyCompared(lastDir, i, wl.qpel_dirs))
+                    continue;
+
                 MV qmv = bmv + square1[i];
+
+                // A second quarter-pel step can land on the last half-pel
+                // search grid. Reuse only results measured with the same metric.
+                if (lastDir && wl.hpel_satd)
+                {
+                    const MV delta = qmv - lastHalfCenter;
+                    if (!((delta.x | delta.y) & 1) &&
+                        (wl.hpel_dirs == 4 ? abs(delta.x) + abs(delta.y) <= 2 :
+                         (abs(delta.x) <= 2 && abs(delta.y) <= 2)))
+                        continue;
+                }
 
                 // check mv range for slice bound
                 if ((qmv.y < qmvmin.y) | (qmv.y > qmvmax.y))
                     continue;
 
-                int cost = subpelCompare(ref, qmv, satd) + mvcost(qmv);
+                int cost = subpelCandidateCost(scratch, ref, qmv, satd, bcost);
                 COPY2_IF_LT(bcost, cost, bdir, i);
             }
 
-            if (bdir)
-                bmv += square1[bdir];
-            else
+            if (!bdir)
                 break;
+            bmv += square1[bdir];
+            lastDir = bdir;
         }
     }
 
@@ -1762,9 +1803,10 @@ me_hex2:
     // Get a chance to ZeroMv
     if (bmv.notZero())
     {
-      int cost = subpelCompare(ref, MV(0, 0), satd) + mvcost(MV(0, 0));
-      if (cost <= bcost)
-        bmv = MV(0, 0);
+        // Zero wins a tie, so only reject a strictly higher cost.
+        int cost = subpelCandidateCost(scratch, ref, MV(0, 0), satd, bcost + 1);
+        if (cost <= bcost)
+            bmv = MV(0, 0);
     }
 
     x265_emms();
@@ -1772,7 +1814,7 @@ me_hex2:
     return bcost;
 }
 
-int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_t cmp)
+int MotionEstimate::subpelCompare(SubpelScratch& scratch, ReferencePlanes *ref, const MV& qmv, pixelcmp_t cmp, int limit)
 {
     intptr_t refStride = ref->lumaStride;
     const pixel* fref = ref->fpelPlane[0] + blockOffset + (qmv.x >> 2) + (qmv.y >> 2) * refStride;
@@ -1782,7 +1824,7 @@ int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_
     const intptr_t fencStride = FENC_STRIDE;
     X265_CHECK(fencPUYuv.m_size == FENC_STRIDE, "fenc buffer is assumed to have FENC_STRIDE by sad_x3 and sad_x4\n");
 
-    ALIGN_VAR_32(pixel, subpelbuf[MAX_CU_SIZE * MAX_CU_SIZE]);
+    pixel* const subpelbuf = scratch.pixels;
     
     if (!(yFrac | xFrac))
         cost = cmp(fencPUYuv.m_buf[0], fencStride, fref, refStride);
@@ -1798,11 +1840,21 @@ int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_
         else if (!xFrac)
             primitives.pu[partEnum].luma_vpp(fref, refStride, subpelbuf, blockwidth, yFrac);
         else
+        {
+#if HIGH_BIT_DEPTH && X265_ARCH_X86
+            // Same two filters and intermediate stride as interp_8tap_hv_pp_cpu.
+            const EncoderPrimitives::PU& pu = primitives.pu[partEnum];
+            pu.luma_hps(fref, refStride, scratch.tmp, MAX_CU_SIZE, xFrac, 1);
+            pu.luma_vsp(scratch.tmp + (NTAPS_LUMA / 2 - 1) * MAX_CU_SIZE, MAX_CU_SIZE, subpelbuf, blockwidth, yFrac);
+#else
             primitives.pu[partEnum].luma_hvpp(fref, refStride, subpelbuf, blockwidth, xFrac, yFrac);
+#endif
+        }
         cost = cmp(fencPUYuv.m_buf[0], fencStride, subpelbuf, blockwidth);
     }
 
-    if (bChromaSATD)
+    // SATD is non-negative. Only strict improvements can win the bounded searches.
+    if (bChromaSATD && cost < limit)
     {
         int csp    = fencPUYuv.m_csp;
         int hshift = fencPUYuv.m_hChromaShift;
@@ -1826,6 +1878,8 @@ int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_
         if (!(yFrac | xFrac))
         {
             cost += chromaSatd(fencPUYuv.m_buf[1], fencStrideC, refCb, refStrideC);
+            if (cost >= limit)
+                return cost;
             cost += chromaSatd(fencPUYuv.m_buf[2], fencStrideC, refCr, refStrideC);
         }
         else
@@ -1836,6 +1890,8 @@ int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_
             {
                 primitives.chroma[csp].pu[partEnum].filter_hpp(refCb, refStrideC, subpelbuf, blockwidthC, xFrac);
                 cost += chromaSatd(fencPUYuv.m_buf[1], fencStrideC, subpelbuf, blockwidthC);
+                if (cost >= limit)
+                    return cost;
 
                 primitives.chroma[csp].pu[partEnum].filter_hpp(refCr, refStrideC, subpelbuf, blockwidthC, xFrac);
                 cost += chromaSatd(fencPUYuv.m_buf[2], fencStrideC, subpelbuf, blockwidthC);
@@ -1844,18 +1900,22 @@ int MotionEstimate::subpelCompare(ReferencePlanes *ref, const MV& qmv, pixelcmp_
             {
                 primitives.chroma[csp].pu[partEnum].filter_vpp(refCb, refStrideC, subpelbuf, blockwidthC, yFrac);
                 cost += chromaSatd(fencPUYuv.m_buf[1], fencStrideC, subpelbuf, blockwidthC);
+                if (cost >= limit)
+                    return cost;
 
                 primitives.chroma[csp].pu[partEnum].filter_vpp(refCr, refStrideC, subpelbuf, blockwidthC, yFrac);
                 cost += chromaSatd(fencPUYuv.m_buf[2], fencStrideC, subpelbuf, blockwidthC);
             }
             else
             {
-                ALIGN_VAR_32(int16_t, immed[MAX_CU_SIZE * (MAX_CU_SIZE + NTAPS_LUMA - 1)]);
+                int16_t* const immed = scratch.tmp;
                 const int halfFilterSize = (NTAPS_CHROMA >> 1);
 
                 primitives.chroma[csp].pu[partEnum].filter_hps(refCb, refStrideC, immed, blockwidthC, xFrac, 1);
                 primitives.chroma[csp].pu[partEnum].filter_vsp(immed + (halfFilterSize - 1) * blockwidthC, blockwidthC, subpelbuf, blockwidthC, yFrac);
                 cost += chromaSatd(fencPUYuv.m_buf[1], fencStrideC, subpelbuf, blockwidthC);
+                if (cost >= limit)
+                    return cost;
 
                 primitives.chroma[csp].pu[partEnum].filter_hps(refCr, refStrideC, immed, blockwidthC, xFrac, 1);
                 primitives.chroma[csp].pu[partEnum].filter_vsp(immed + (halfFilterSize - 1) * blockwidthC, blockwidthC, subpelbuf, blockwidthC, yFrac);

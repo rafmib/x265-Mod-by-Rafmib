@@ -42,7 +42,7 @@ public:
         , m_mvp(0)
         , s_bitsizes(NULL)
     {
-        memset(m_fpelMvCosts, 0, sizeof(m_fpelMvCosts));
+        m_fpelMvCosts = NULL;
         memset(s_costs, 0, sizeof(s_costs));
         memset(s_fpelMvCosts, 0, sizeof(s_fpelMvCosts));
     }
@@ -78,7 +78,8 @@ protected:
 
     uint16_t *m_cost;
 
-    uint16_t *m_fpelMvCosts[4];
+    uint16_t **m_fpelMvCosts; // current QP, owned by s_fpelMvCosts
+    bool prepareFpelCost(unsigned phase);
 
     MV        m_mvp;
 

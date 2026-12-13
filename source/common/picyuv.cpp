@@ -27,6 +27,10 @@
 #include "slice.h"
 #include "primitives.h"
 
+#if HIGH_BIT_DEPTH && X265_ARCH_X86 && X86_64
+#include <emmintrin.h>
+#endif
+
 using namespace X265_NS;
 
 PicYuv::PicYuv()
@@ -270,6 +274,55 @@ void PicYuv::destroy()
     }
 }
 
+#if HIGH_BIT_DEPTH && X265_ARCH_X86 && X86_64
+// Count only active pixels. Seed from the picture's current extrema as in the scalar loop.
+static uint64_t copyLumaStatsSSE2(const uint16_t* row, intptr_t stride, pixel* dst, intptr_t dstStride,
+                                  int width, int height, uint16_t mask,
+                                  pixel& minLevel, pixel& maxLevel)
+{
+    const __m128i pixelMask = _mm_set1_epi16((short)mask);
+    const __m128i zero = _mm_setzero_si128();
+    __m128i vmin = _mm_set1_epi16(-1);
+    __m128i vmax = zero;
+    uint64_t sum = 0;
+    for (int y = 0; y < height; y++, row += stride, dst += dstStride)
+    {
+        __m128i acc = zero;
+        int x = 0;
+        for (; x <= width - 8; x += 8)
+        {
+            const __m128i v = _mm_and_si128(_mm_loadu_si128((const __m128i*)(row + x)), pixelMask);
+            _mm_storeu_si128((__m128i*)(dst + x), v);
+            vmin = _mm_sub_epi16(vmin, _mm_subs_epu16(vmin, v));
+            vmax = _mm_add_epi16(vmax, _mm_subs_epu16(v, vmax));
+            acc = _mm_add_epi32(acc, _mm_unpacklo_epi16(v, zero));
+            acc = _mm_add_epi32(acc, _mm_unpackhi_epi16(v, zero));
+        }
+        uint32_t partial[4];
+        _mm_storeu_si128((__m128i*)partial, acc);
+        for (int k = 0; k < 4; k++)
+            sum += partial[k];
+        for (; x < width; x++)
+        {
+            const pixel v = row[x] & mask;
+            dst[x] = v;
+            minLevel = X265_MIN(minLevel, v);
+            maxLevel = X265_MAX(maxLevel, v);
+            sum += v;
+        }
+    }
+    pixel lows[8], highs[8];
+    _mm_storeu_si128((__m128i*)lows, vmin);
+    _mm_storeu_si128((__m128i*)highs, vmax);
+    for (int k = 0; k < 8; k++)
+    {
+        minLevel = X265_MIN(minLevel, lows[k]);
+        maxLevel = X265_MAX(maxLevel, highs[k]);
+    }
+    return sum;
+}
+#endif
+
 /* Copy pixels from an x265_picture into internal PicYuv instance.
  * Shift pixels as necessary, mask off bits above X265_DEPTH for safety. */
 void PicYuv::copyFromPicture(const x265_picture& pic, const x265_param& param, int padx, int pady, bool isBase)
@@ -302,6 +355,8 @@ void PicYuv::copyFromPicture(const x265_picture& pic, const x265_param& param, i
 
     X265_CHECK(pic.bitDepth >= 8, "pic.bitDepth check failure");
 
+    const bool needLumaStats = param.csvLogLevel >= 2 || param.maxCLL || param.maxFALL;
+    bool copiedStats = false;
     uint64_t lumaSum;
     uint64_t cbSum;
     uint64_t crSum;
@@ -424,7 +479,18 @@ void PicYuv::copyFromPicture(const x265_picture& pic, const x265_param& param, i
                 else /* Case for (pic.bitDepth <= X265_DEPTH) */
                 {
                     /* shift left and mask pixels to final size */
-                    primitives.planecopy_sp_shl(yShort, pic.stride[0] / sizeof(*yShort), yPixel, m_stride, width, height, shift, mask);
+#if HIGH_BIT_DEPTH && X265_ARCH_X86 && X86_64
+                    // Same-depth input only. Clipping must precede statistics when enabled.
+                    if (needLumaStats && !shift && !param.minLuma && param.maxLuma == PIXEL_MAX &&
+                        width <= 65536 && (param.cpuid & X265_CPU_SSE2))
+                    {
+                        lumaSum = copyLumaStatsSSE2(yShort, pic.stride[0] / sizeof(*yShort), yPixel, m_stride,
+                                                   width, height, mask, m_minLumaLevel, m_maxLumaLevel);
+                        copiedStats = true;
+                    }
+                    else
+#endif
+                        primitives.planecopy_sp_shl(yShort, pic.stride[0] / sizeof(*yShort), yPixel, m_stride, width, height, shift, mask);
                 }
 
                 if (param.internalCsp != X265_CSP_I400)
@@ -516,7 +582,9 @@ void PicYuv::copyFromPicture(const x265_picture& pic, const x265_param& param, i
         }
     }
     yPic = m_picOrg[0];
-    if (param.csvLogLevel >= 2 || param.maxCLL || param.maxFALL)
+    if (copiedStats)
+        m_avgLumaLevel = (double)lumaSum / (m_picHeight * m_picWidth);
+    else if (needLumaStats)
     {
         for (int r = 0; r < height; r++)
         {

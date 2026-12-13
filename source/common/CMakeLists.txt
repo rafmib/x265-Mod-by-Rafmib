@@ -1,5 +1,11 @@
 # vim: syntax=cmake
 
+# Only the main CLI uses the ABR scaler. Secondary depth libraries do
+# not link this object and therefore have no profile for it.
+if(NOT EXPORT_C_API AND NOT ENABLE_CLI)
+    set_source_files_properties(scaler.cpp PROPERTIES HEADER_FILE_ONLY TRUE)
+endif()
+
 list(APPEND VFLAGS "-DX265_VERSION=${X265_VERSION}")
 if(EXTRA_LIB)
     if(LINKED_8BIT)
@@ -41,6 +47,13 @@ if(ENABLE_ASSEMBLY AND X86)
             set_source_files_properties(${SSE3} ${SSSE3} ${SSE41} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /arch:SSE2")
         endif()
         set_source_files_properties(${AVX2} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /arch:AVX2")
+        # Only the dispatched kernels need additional instruction sets.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS_RELEASE MATCHES "march=x86-64")
+            set_source_files_properties(${SSE3} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /clang:-msse3")
+            set_source_files_properties(${SSSE3} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /clang:-mssse3")
+            set_source_files_properties(${SSE41} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /clang:-msse4.1")
+            set_source_files_properties(${AVX2} PROPERTIES COMPILE_FLAGS "${WARNDISABLE} /clang:-mavx2")
+        endif()
     endif()
     if(GCC)
         if(CLANG)

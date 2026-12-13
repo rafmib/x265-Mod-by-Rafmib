@@ -24,6 +24,13 @@
 
 #ifndef X265_H
 #define X265_H
+#ifdef RAFMIB_ZEN5
+#define RAFMIB_TAG "[Zen5-PGO V7 Multibit]"
+#elif defined(RAFMIB_ZEN4)
+#define RAFMIB_TAG "[Zen4-PGO V7 Multibit]"
+#else
+#define RAFMIB_TAG "[Universal-PGO V7 Multibit]"
+#endif
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>

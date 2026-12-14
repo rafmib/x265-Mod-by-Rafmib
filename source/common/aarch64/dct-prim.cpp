@@ -201,6 +201,71 @@ static void psyRdoQuant_neon(int16_t *m_resiDctCoeff, int16_t *m_fencDctCoeff, i
 #error "MLS_CG_SIZE must be 4 for neon version"
 #endif
 
+// MAC-06: uncoded psy-RDOQ costs of a whole TU, exact copy of psyRdoQuantAll_c.
+// The vector path needs a psy scale that fits in 32 bits; other scales use the C formula.
+template<int log2TrSize>
+static void psyRdoQuantAll_neon(const int16_t *resiDctCoeff, const int16_t *fencDctCoeff, int64_t *costUncoded,
+                                int64_t *totalUncodedCost, int64_t *totalRdCost, const int64_t *psyScale)
+{
+    constexpr int transformShift = MAX_TR_DYNAMIC_RANGE - X265_DEPTH - log2TrSize;
+    constexpr int scaleBits = SCALE_BITS - 2 * transformShift;
+    constexpr int psyShift = X265_MAX(0, 2 * transformShift + 1);
+    constexpr int numCoeff = 1 << (2 * log2TrSize);
+    static_assert(scaleBits >= 0 && scaleBits < 32, "scaleBits out of range");
+
+    const int64_t scale = *psyScale;
+    if (scale != (int32_t)scale)
+    {
+        int64_t totalCost = 0;
+        for (int blkPos = 0; blkPos < numCoeff; blkPos++)
+        {
+            int64_t signCoef = resiDctCoeff[blkPos];
+            int64_t predictedCoef = fencDctCoeff[blkPos] - signCoef;
+            costUncoded[blkPos] = static_cast<int64_t>((double)((signCoef * signCoef) << scaleBits));
+            costUncoded[blkPos] -= static_cast<int64_t>((double)((scale * predictedCoef) >> psyShift));
+            totalCost += costUncoded[blkPos];
+        }
+        *totalUncodedCost += totalCost;
+        *totalRdCost += totalCost;
+        return;
+    }
+
+    // With |scale| < 2^31 and |coef| <= 2^16 every term stays below 2^53, so the
+    // double round trips of the C version are exact and can be dropped.
+    const int32x4_t vscale = vdupq_n_s32((int32_t)scale);
+    const int64x2_t vshift = vdupq_n_s64(-psyShift);
+    int64x2_t sum0 = vdupq_n_s64(0), sum1 = vdupq_n_s64(0);
+    for (int i = 0; i < numCoeff; i += 8)
+    {
+        int16x8_t r = vld1q_s16(resiDctCoeff + i);
+        int16x8_t f = vld1q_s16(fencDctCoeff + i);
+        int32x4_t rl = vmovl_s16(vget_low_s16(r));
+        int32x4_t rh = vmovl_high_s16(r);
+        int32x4_t pl = vsubq_s32(vmovl_s16(vget_low_s16(f)), rl);
+        int32x4_t ph = vsubq_s32(vmovl_high_s16(f), rh);
+
+        int64x2_t c0 = vshlq_n_s64(vmull_s32(vget_low_s32(rl), vget_low_s32(rl)), scaleBits);
+        int64x2_t c1 = vshlq_n_s64(vmull_high_s32(rl, rl), scaleBits);
+        int64x2_t c2 = vshlq_n_s64(vmull_s32(vget_low_s32(rh), vget_low_s32(rh)), scaleBits);
+        int64x2_t c3 = vshlq_n_s64(vmull_high_s32(rh, rh), scaleBits);
+        c0 = vsubq_s64(c0, vshlq_s64(vmull_s32(vget_low_s32(pl), vget_low_s32(vscale)), vshift));
+        c1 = vsubq_s64(c1, vshlq_s64(vmull_high_s32(pl, vscale), vshift));
+        c2 = vsubq_s64(c2, vshlq_s64(vmull_s32(vget_low_s32(ph), vget_low_s32(vscale)), vshift));
+        c3 = vsubq_s64(c3, vshlq_s64(vmull_high_s32(ph, vscale), vshift));
+
+        vst1q_s64(costUncoded + i + 0, c0);
+        vst1q_s64(costUncoded + i + 2, c1);
+        vst1q_s64(costUncoded + i + 4, c2);
+        vst1q_s64(costUncoded + i + 6, c3);
+        sum0 = vaddq_s64(sum0, vaddq_s64(c0, c1));
+        sum1 = vaddq_s64(sum1, vaddq_s64(c2, c3));
+    }
+    int64_t totalCost = vaddvq_s64(vaddq_s64(sum0, sum1));
+    *totalUncodedCost += totalCost;
+    *totalRdCost += totalCost;
+}
+
+
 
 
 template<int trSize>
@@ -1979,6 +2044,10 @@ void setupDCTPrimitives_neon(EncoderPrimitives &p)
     p.cu[BLOCK_8x8].psyRdoQuant = psyRdoQuant_neon<3>;
     p.cu[BLOCK_16x16].psyRdoQuant = psyRdoQuant_neon<4>;
     p.cu[BLOCK_32x32].psyRdoQuant = psyRdoQuant_neon<5>;
+    p.cu[BLOCK_4x4].psyRdoQuantAll = psyRdoQuantAll_neon<2>;
+    p.cu[BLOCK_8x8].psyRdoQuantAll = psyRdoQuantAll_neon<3>;
+    p.cu[BLOCK_16x16].psyRdoQuantAll = psyRdoQuantAll_neon<4>;
+    p.cu[BLOCK_32x32].psyRdoQuantAll = psyRdoQuantAll_neon<5>;
     p.dst4x4 = dst4_neon;
     p.cu[BLOCK_4x4].dct   = dct4_neon;
     p.cu[BLOCK_8x8].dct   = dct8_neon;

@@ -19,7 +19,7 @@ The speed-up comes from both the code changes and the build. Identity checks wer
 
 ## Download
 
-Windows x64 and macOS Apple silicon executables are in the [Releases](https://github.com/rafmib/x265-Mod-by-Rafmib/releases):
+Windows x64, release [x265-4.3+22+73+26+3-97e68949d-[Mod-by-Rafmib]](https://github.com/rafmib/x265-Mod-by-Rafmib/releases/tag/4.3%2B22%2B73%2B26%2B3):
 
 | Archive | CPU |
 |---|---|
@@ -27,13 +27,21 @@ Windows x64 and macOS Apple silicon executables are in the [Releases](https://gi
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-znver4-clang22.1.8.zip` | AMD Ryzen 7000 (Zen 4) |
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-x86-64-v3-clang22.1.8.zip` | AVX2 CPUs: Intel Haswell (2013) and later, AMD Zen 1 and later |
 | `x265-4.3+22+73+26+3-97e68949d-.Mod-by-Rafmib.-x64-x86-64-clang22.1.8.zip` | any x86-64 CPU |
-| `x265-4.3+22+73+27+3-6c43acd36-.Mod-by-Rafmib.-macos-arm64-apple-m1-clang21.0.0.zip` | macOS on Apple silicon (M1 and later), macOS 14+ |
 
-Each archive includes a `README.md` with usage examples and a `validation.json` with the checks. The `-sources.zip` archive holds the sources and PGO profiles of the four Windows builds, and `-macos-sources.zip` those of the macOS build. The Windows builds were tested on a Ryzen 9 9950X3D only (the Zen 4, x86-64-v3 and Universal builds have not yet been tried on their own hardware), the macOS build on an Apple M1 Pro.
+macOS on Apple silicon, release [x265-4.3+22+73+27+3-6c43acd36-[Mod-by-Rafmib]](https://github.com/rafmib/x265-Mod-by-Rafmib/releases/tag/4.3%2B22%2B73%2B27%2B3):
+
+| Archive | CPU |
+|---|---|
+| `x265-4.3+22+73+27+3-6c43acd36-.Mod-by-Rafmib.-macos-arm64-apple-m1-clang21.0.0.zip` | Apple silicon (M1 and later), macOS 14+ |
+
+Each archive includes a `README.md` with usage examples and a `validation.json` with the checks. Each release also holds a `-sources.zip` archive with the sources and PGO profiles of its builds, and a `SHA256SUMS.txt`. The Windows builds were tested on a Ryzen 9 9950X3D only (the Zen 4, x86-64-v3 and Universal builds have not yet been tried on their own hardware), the macOS build on an Apple M1 Pro.
 
 The macOS build adds one upstream fix for the Arm NEON code (quant saturation), hence its version `4.3+22+73+27+3`. It is built without `-ffast-math`, so its output is byte-identical to the Windows builds. A downloaded binary is quarantined by Gatekeeper: run `xattr -d com.apple.quarantine ./x265` once.
 
-Versions follow Patman's notation: `4.3+22+73+26+3-97e68949d` is Patman's release `4.3+22+73`, followed by `+26+3` for the commits added since that release, and the base commit `97e68949d`. `x265 --version` shows the same string.
+Versions follow Patman's notation: `4.3+22+73` is Patman's release, followed by `+26+3` (`+27+3` on macOS) for the commits added since that release, and a commit hash. `x265 --version` shows the same string. The hash is the commit each build started from:
+
+- Windows: `97e68949d`, Patman's commit on which the Rafmib changes (commit `3e4392539` here) were applied.
+- macOS: `6c43acd36` of this repository, which holds the Rafmib changes and the upstream NEON fix, counted in `+27`. Its release tag points to that commit.
 
 ## License
 

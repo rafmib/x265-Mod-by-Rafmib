@@ -36,3 +36,7 @@
 build*
 
 /.*/
+
+# Local test data and release packages
+/benchmarks/
+/dist/

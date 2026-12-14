@@ -91,7 +91,8 @@ int64_t no_atomic_add64(int64_t* ptr, int64_t val);
 #define ATOMIC_DEC(ptr)       __atomic_sub_fetch(reinterpret_cast<volatile int32_t*>(ptr), 1, __ATOMIC_SEQ_CST)
 #define ATOMIC_ADD(ptr, val)  __atomic_fetch_add(reinterpret_cast<volatile __typeof__(*(ptr))*>(ptr), (__typeof__(*(ptr) + 0))(val), __ATOMIC_SEQ_CST)
 #define ATOMIC_STORE(ptr, val)    __atomic_exchange_n(reinterpret_cast<volatile int32_t*>(ptr), (int32_t)(val), __ATOMIC_SEQ_CST)
-#define ATOMIC64_LOAD(ptr)        __atomic_fetch_add(reinterpret_cast<volatile int64_t*>(ptr), 0, __ATOMIC_SEQ_CST)
+#define ATOMIC64_LOAD(ptr)        __atomic_load_n(reinterpret_cast<volatile int64_t*>(ptr), __ATOMIC_SEQ_CST)
+#define ATOMIC_LOAD32(ptr)        __atomic_load_n(reinterpret_cast<volatile int32_t*>(ptr), __ATOMIC_SEQ_CST)
 #define ATOMIC64_STORE(ptr, val)  __atomic_exchange_n(reinterpret_cast<volatile int64_t*>(ptr), val, __ATOMIC_SEQ_CST)
 #define ATOMIC64_ADD(ptr, val)    __atomic_fetch_add(reinterpret_cast<volatile int64_t*>(ptr), val, __ATOMIC_SEQ_CST)
 #define GIVE_UP_TIME()        usleep(0)
@@ -112,7 +113,12 @@ int64_t no_atomic_add64(int64_t* ptr, int64_t val);
 #define ATOMIC_OR(ptr, mask)  _InterlockedOr(reinterpret_cast<volatile LONG*>(ptr), static_cast<LONG>(mask))
 #define ATOMIC_AND(ptr, mask) _InterlockedAnd(reinterpret_cast<volatile LONG*>(ptr), static_cast<LONG>(mask))
 #define ATOMIC_STORE(ptr, val)    InterlockedExchange(reinterpret_cast<volatile LONG*>(ptr), (LONG)(val))
+#if defined(__clang__)  /* clang-cl: plain sequentially consistent loads for atomic reads (MAC-06) */
+#define ATOMIC64_LOAD(ptr)        __atomic_load_n(reinterpret_cast<volatile int64_t*>(ptr), __ATOMIC_SEQ_CST)
+#define ATOMIC_LOAD32(ptr)        __atomic_load_n(reinterpret_cast<volatile int32_t*>(ptr), __ATOMIC_SEQ_CST)
+#else
 #define ATOMIC64_LOAD(ptr)        InterlockedAdd64(reinterpret_cast<volatile LONG64*>(ptr), 0)
+#endif
 #define ATOMIC64_STORE(ptr, val)  InterlockedExchange64(reinterpret_cast<volatile LONG64*>(ptr), val)
 #define ATOMIC64_ADD(ptr, val)    InterlockedAdd64(reinterpret_cast<volatile LONG64*>(ptr), val)
 #define GIVE_UP_TIME()        Sleep(0)
@@ -890,13 +896,21 @@ protected:
  * Declaring a variable as AtomicBool/AtomicInt32/AtomicInt64 makes it
  * impossible to access it non-atomically by accident. */
 
+/* Atomic reads: a plain sequentially consistent load where the compiler offers one (MAC-06),
+ * otherwise the original read-modify-write. A load leaves the cache line shared between cores. */
+#ifdef ATOMIC_LOAD32
+#define X265_ATOMIC_LOAD32(ptr) ((int32_t)ATOMIC_LOAD32(ptr))
+#else
+#define X265_ATOMIC_LOAD32(ptr) ((int32_t)ATOMIC_OR(ptr, 0))
+#endif
+
 /* Generic abstraction for atomic operations on integers of various sizes (4 vs 8 bytes). */
 template<int N> struct AtomicOps;
 
 template<> struct AtomicOps<4>
 {
     typedef int32_t Storage;
-    static int32_t load(volatile Storage* p)              { return (int32_t)ATOMIC_OR(p, 0); }
+    static int32_t load(volatile Storage* p)              { return X265_ATOMIC_LOAD32(p); }
     static void    store(volatile Storage* p, int32_t v)  { ATOMIC_STORE(p, v); }
     static int32_t inc(volatile Storage* p)               { return (int32_t)ATOMIC_INC(p); }
     static int32_t dec(volatile Storage* p)               { return (int32_t)ATOMIC_DEC(p); }
@@ -989,7 +1003,7 @@ public:
 
     operator bool() const
     {
-        return (int32_t)ATOMIC_OR(&m_val, 0) != 0;
+        return X265_ATOMIC_LOAD32(&m_val) != 0;
     }
 
     AtomicBool& operator=(bool v)

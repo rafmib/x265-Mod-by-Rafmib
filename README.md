@@ -16,20 +16,21 @@ A faster build of the x265 HEVC encoder, based on [x265 Mod by Patman](https://g
 - **An optimised build**: Clang with PGO (profile-guided optimisation, trained on real SDR and HDR encodes) and tuned for the target CPU.
 - **8, 10 and 12 bits in a single executable**. Output stays 10-bit by default; use `--output-depth 8` or `--output-depth 12` to change it.
 - **AviSynth and VapourSynth readers**, as in Patman's mod.
+- **Crash report**: if x265 crashes, it writes what happened (error, frames encoded so far, version, stack) to stderr and to the `--log-file`, or else to `<input>.crash.log` next to the source. On Windows it also writes a minidump (`.crash.dmp`) for debugging. Nothing is sent anywhere. The `.crash.log` holds the full command line, so check its paths before you attach it to a public report, and share the `.crash.dmp` only with someone you trust.
 
 The speed-up comes from both the code changes and the build. Identity checks were run on short clips: with VBV, a long encode may show small differences.
 
 ## Download
 
-Release [x265-4.3+22+73+27+3-5c97ad35c-[Mod-by-Rafmib]](https://github.com/rafmib/x265-Mod-by-Rafmib/releases/tag/4.3%2B22%2B73%2B27%2B3). Windows and macOS builds come from the same commit.
+Release [x265-4.3+22+73+27+3-79fe2f91d-[Mod-by-Rafmib]](https://github.com/rafmib/x265-Mod-by-Rafmib/releases/tag/4.3%2B22%2B73%2B27%2B3-79fe2f91d). Windows and macOS builds come from the same commit.
 
 | Archive | Platform |
 |---|---|
-| `x265-4.3+22+73+27+3-5c97ad35c-.Mod-by-Rafmib.-x64-znver5-clang22.1.8.zip` | Windows, AMD Ryzen 9000 (Zen 5) |
-| `x265-4.3+22+73+27+3-5c97ad35c-.Mod-by-Rafmib.-x64-znver4-clang22.1.8.zip` | Windows, AMD Ryzen 7000 (Zen 4) |
-| `x265-4.3+22+73+27+3-5c97ad35c-.Mod-by-Rafmib.-x64-x86-64-v3-clang22.1.8.zip` | Windows, AVX2 CPUs: Intel Haswell (2013) and later, AMD Zen 1 and later |
-| `x265-4.3+22+73+27+3-5c97ad35c-.Mod-by-Rafmib.-x64-x86-64-clang22.1.8.zip` | Windows, any x86-64 CPU |
-| `x265-4.3+22+73+27+3-5c97ad35c-.Mod-by-Rafmib.-macos-arm64-apple-m1-clang21.0.0.zip` | macOS 14+, Apple silicon (M1 and later) |
+| `x265-4.3+22+73+27+3-79fe2f91d-.Mod-by-Rafmib.-x64-znver5-clang22.1.8.zip` | Windows, AMD Ryzen 9000 (Zen 5) |
+| `x265-4.3+22+73+27+3-79fe2f91d-.Mod-by-Rafmib.-x64-znver4-clang22.1.8.zip` | Windows, AMD Ryzen 7000 (Zen 4) |
+| `x265-4.3+22+73+27+3-79fe2f91d-.Mod-by-Rafmib.-x64-x86-64-v3-clang22.1.8.zip` | Windows, AVX2 CPUs: Intel Haswell (2013) and later, AMD Zen 1 and later |
+| `x265-4.3+22+73+27+3-79fe2f91d-.Mod-by-Rafmib.-x64-x86-64-clang22.1.8.zip` | Windows, any x86-64 CPU |
+| `x265-4.3+22+73+27+3-79fe2f91d-.Mod-by-Rafmib.-macos-arm64-apple-m1-clang21.0.0.zip` | macOS 14+, Apple silicon (M1 and later) |
 
 Each archive includes a `README.md` with usage examples and a `validation.json` with the checks. The release also holds the sources and PGO profiles (`-sources.zip` for Windows, `-macos-sources.zip` for macOS) and a `SHA256SUMS.txt`. The Windows builds were tested on a Ryzen 9 9950X3D only (the Zen 4, x86-64-v3 and Universal builds have not yet been tried on their own hardware), the macOS build on an Apple M1 Pro.
 

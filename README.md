@@ -1,4 +1,4 @@
-# x265 Mod by Rafmib
+<p align="center"><img src="doc/banner.svg" alt="x265 Mod by Rafmib: x265 on steroids, 20 to 27 % faster, bit-identical output. Based on x265 Patman's mod." width="100%"></p>
 
 A faster build of the x265 HEVC encoder, based on [x265 Mod by Patman](https://github.com/Patman86/x265-Mod-by-Patman). It keeps all of Patman's features and **produces the same output, faster**. Your usual settings still apply: no preset, CRF or VBV change is needed.
 

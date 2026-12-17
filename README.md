@@ -4,7 +4,7 @@ A faster build of the x265 HEVC encoder, based on [x265 Mod by Patman](https://g
 
 ## What it brings
 
-- **About 17 to 21 % less encoding time** than x265 Patman on Windows, and 13.4 % on Apple silicon. Measured on a Ryzen 9 9950X3D in 1080p and 4K, SDR and HDR, preset slow, CRF 18: about 17 % saved on 48-frame clips and 21 % on 512-frame sequences. On an Apple M1 Pro, x265 Patman was built with the same compiler.
+- **20 to 27 % faster than x265 Patman on Windows** (17 to 21 % less encoding time), **and about 15 % faster on Apple silicon** (13.4 % less). Measured on a Ryzen 9 9950X3D in 1080p and 4K, SDR and HDR, preset slow, CRF 18: 17 % less time on 48-frame clips, 21 % on 512-frame sequences. On an Apple M1 Pro, against x265 Patman built with the same compiler.
 - **Byte-identical output**: on the validation clips, every HEVC stream has the same SHA-256 as x265 Patman's (compared with `--no-info`).
 - **Faster motion search**:
   - SEA tables built only when successive elimination needs them;

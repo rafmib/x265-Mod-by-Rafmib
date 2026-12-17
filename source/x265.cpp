@@ -28,6 +28,7 @@
 #include "x265.h"
 #include "x265cli.h"
 #include "abrEncApp.h"
+#include "crashhandler.h"
 
 #if HAVE_VLD
 /* Visual Leak Detector */
@@ -274,6 +275,7 @@ int main(int argc, char **argv)
     // This uses Microsoft's proprietary WCHAR type, but this only builds on Windows to start with
     VLDSetReportOptions(VLD_OPT_REPORT_TO_DEBUGGER | VLD_OPT_REPORT_TO_FILE, L"x265_leaks.txt");
 #endif
+    crashHandlerInstall(argc, argv);
     PROFILE_INIT();
     THREAD_NAME("API", 0);
 

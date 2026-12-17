@@ -26,6 +26,7 @@
 #endif
 
 #include "x265cli.h"
+#include "crashhandler.h"
 #include "svt.h"
 #include <string>
 #include <locale.h>
@@ -647,6 +648,8 @@ namespace X265_NS {
         setlocale(LC_NUMERIC, "C");
         char buf[200];
         int64_t time = x265_mdate();
+
+        crashHandlerNoteFrame(frameNum, param->chunkEnd ? param->chunkEnd : param->totalFrames);
 
         if (!bProgress || !frameNum || (prevUpdateTime && time - prevUpdateTime < UPDATE_INTERVAL))
             return;
@@ -1291,6 +1294,7 @@ namespace X265_NS {
             return true;
         }
         general_log_file(param, this->output->getName(), X265_LOG_INFO, "output file: %s\n", outputfn);
+        crashHandlerSetFiles(param->logfn, inputfn[0], outputfn);
 
         for (int view = 0; view < MAX_VIEWS; view++)
         {

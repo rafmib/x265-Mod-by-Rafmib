@@ -159,7 +159,12 @@ void runTestHook()
     case 1: *(volatile int*)(uintptr_t)g_zero = 1; break;
     case 2: abort(); break;
     case 3: recurseForever(0); break;
-    case 4: throw 42;
+    case 4:
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+        throw 42;
+#else
+        abort(); /* built with -fno-exceptions: an uncaught throw ends in abort() anyway */
+#endif
     default: break;
     }
 }
@@ -743,6 +748,8 @@ void installPlatform(int argc, char** argv)
     void* warm[2];
     backtrace(warm, 2);
 #endif
+    /* The alternate stack serves only the main thread: a stack overflow in
+     * an encoder thread ends the process without a report. */
     stack_t ss;
     memset(&ss, 0, sizeof(ss));
     ss.ss_sp = g_altStack;

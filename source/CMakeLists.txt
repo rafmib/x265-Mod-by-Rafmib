@@ -1364,6 +1364,12 @@ if(ENABLE_CLI)
         string(REPLACE ";" " " LINKER_OPTION_STR "${LINKER_OPTIONS}")
         set_target_properties(cli PROPERTIES LINK_FLAGS "${LINKER_OPTION_STR}")
     endif()
+    # Extra compile options for the CLI's own sources only, not the encoder
+    # libraries: for example to accept CLI code newer than a PGO profile.
+    set(CLI_COMPILE_OPTIONS "" CACHE STRING "Extra compile options for the CLI sources")
+    if(CLI_COMPILE_OPTIONS)
+        target_compile_options(cli PRIVATE ${CLI_COMPILE_OPTIONS})
+    endif()
 
     install(TARGETS cli DESTINATION ${BIN_INSTALL_DIR})
 endif(ENABLE_CLI)
